@@ -45,11 +45,15 @@ async def get_las_2020_list() -> List[Dict[str, Any]]:
         "Authorization": f"Bearer {bearer_token}",
         "Content-Type": "application/json",
     }
+    # Only item fields are used, so skip the other item metadata. Large pages
+    # avoid sequential round trips.
     params = {
         "expand": "fields",
+        "$select": "id",
+        "$top": "5000",
         "$filter": "fields/ReqPro1 eq 'Retro-Orbital Injection'",
     }
-    async with AsyncClient(headers=headers) as client:
+    async with AsyncClient(headers=headers, timeout=120) as client:
         session_handler = SessionHandler(client=client)
         list_items = await session_handler.get_list_items(
             list_items_url=settings.las_2020_url, params=params
