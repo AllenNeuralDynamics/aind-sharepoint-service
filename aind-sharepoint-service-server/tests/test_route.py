@@ -1,7 +1,7 @@
 """Test routes"""
 
 from typing import Any, Dict, List
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 from azure.core.credentials import AccessToken
@@ -64,18 +64,22 @@ class TestRoute:
         mock_client.assert_called_once()
         assert 4 == len(list_items)
 
-    @patch("aind_sharepoint_service_server.route.get_las_2020_list")
     async def test_get_las_2020(
         self,
-        mock_get_las_2020_list: MagicMock,
         client: TestClient,
         mock_get_las_2020_list_items: List[Dict[str, Any]],
     ):
         """Tests get_las_2020 route"""
-        mock_get_las_2020_list.return_value = mock_get_las_2020_list_items
-        response = client.get("/las_2020/797823")
+        fields = [mock_get_las_2020_list_items[0]["fields"]]
+        with patch.object(
+            client.app.state.las_2020_cache,
+            "get",
+            AsyncMock(return_value=fields),
+        ) as mock_get:
+            response = client.get("/las_2020/797823")
         assert 200 == response.status_code
         assert 1 == len(response.json())
+        mock_get.assert_awaited_once_with("797823")
 
     @patch("aind_sharepoint_service_server.route.get_access_token")
     @patch(
