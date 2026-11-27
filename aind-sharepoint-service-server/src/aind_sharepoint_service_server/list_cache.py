@@ -1,7 +1,8 @@
 """Module to cache a Sharepoint list as an index of subject id -> items"""
 
 import json
-from asyncio import Lock, to_thread
+import logging
+from asyncio import Lock, sleep, to_thread
 from collections import defaultdict
 from typing import Any, Awaitable, Callable, Dict, List
 
@@ -105,3 +106,21 @@ class ListIndexCache:
             ) is not None:
                 return json.loads(cached)
         return []
+
+    async def refresh_periodically(self, interval: int) -> None:
+        """
+        Download the list now and then every interval seconds, so requests
+        are served from the cache instead of waiting on a download. Failures
+        are logged and retried on the next pass.
+        Parameters
+        ----------
+        interval : int
+          Seconds to wait between refreshes.
+        """
+        while True:
+            try:
+                async with self._lock:
+                    await self._load()
+            except Exception as e:
+                logging.warning(f"Failed to refresh {self.name}: {e!r}")
+            await sleep(interval)

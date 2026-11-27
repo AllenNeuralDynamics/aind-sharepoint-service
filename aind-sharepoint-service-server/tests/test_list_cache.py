@@ -1,9 +1,9 @@
 """Tests for list_cache module"""
 
 import json
-from asyncio import Event, gather
+from asyncio import CancelledError, Event, gather
 from typing import Any, Dict, List
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi_cache.backends.inmemory import InMemoryBackend
@@ -112,6 +112,32 @@ class TestListIndexCache:
         )
         fetch_mock.assert_awaited_once()
         assert [1, 1, 0] == [len(r) for r in results[:3]]
+
+    @patch("aind_sharepoint_service_server.list_cache.sleep")
+    async def test_refresh_periodically(
+        self,
+        mock_sleep: AsyncMock,
+        in_memory_cache: InMemoryBackend,
+        mock_get_las_2020_list_items: List[Dict[str, Any]],
+        caplog: pytest.LogCaptureFixture,
+    ):
+        """Tests the list is downloaded each pass and failures are logged
+        without stopping the loop"""
+        fetch_items = AsyncMock(
+            side_effect=[
+                mock_get_las_2020_list_items,
+                RuntimeError("Graph down"),
+            ]
+        )
+        cache = ListIndexCache(name="las", fetch_items=fetch_items)
+        # Stop the loop after the second pass
+        mock_sleep.side_effect = [None, CancelledError()]
+        with pytest.raises(CancelledError):
+            await cache.refresh_periodically(interval=300)
+        assert 2 == fetch_items.await_count
+        assert mock_sleep.await_args_list == [((300,),), ((300,),)]
+        assert "Failed to refresh las" in caplog.text
+        assert "1" == await in_memory_cache.get("test:las-loaded")
 
 
 if __name__ == "__main__":

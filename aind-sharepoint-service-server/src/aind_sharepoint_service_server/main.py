@@ -2,6 +2,7 @@
 
 import logging
 import os
+from asyncio import create_task
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -44,7 +45,16 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         FastAPICache.init(RedisBackend(redis), prefix="fastapi-cache")
     else:
         FastAPICache.init(InMemoryBackend(), prefix="fastapi-cache")
+    refresh_task = None
+    if settings.cache_refresh_interval > 0:
+        refresh_task = create_task(
+            app.state.las_2020_cache.refresh_periodically(
+                interval=settings.cache_refresh_interval
+            )
+        )
     yield
+    if refresh_task is not None:
+        refresh_task.cancel()
 
 
 # noinspection PyTypeChecker

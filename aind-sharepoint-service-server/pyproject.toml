@@ -104,5 +104,6 @@ env = [
     "SHAREPOINT_NSB_PRESENT_LIST_ID=nsb_present_list_id",
     "SHAREPOINT_CLIENT_ID=client_id",
     "SHAREPOINT_CLIENT_SECRET=client_secret",
-    "SHAREPOINT_TENANT_ID=tenant_id"
+    "SHAREPOINT_TENANT_ID=tenant_id",
+    "SHAREPOINT_CACHE_REFRESH_INTERVAL=0"
 ]
