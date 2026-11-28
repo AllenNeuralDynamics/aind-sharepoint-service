@@ -4,7 +4,7 @@ from typing import Any, Dict, List
 
 from azure.core.credentials import AccessToken
 from azure.identity import ClientSecretCredential
-from fastapi import APIRouter, Path, status
+from fastapi import APIRouter, Path, Request, status
 from fastapi_cache.decorator import cache
 from httpx import AsyncClient
 
@@ -37,7 +37,6 @@ async def get_access_token() -> str:
     return credentials.token
 
 
-@cache(expire=3600)
 async def get_las_2020_list() -> List[Dict[str, Any]]:
     """Get the LAS_2020 list items"""
     bearer_token = await get_access_token()
@@ -45,11 +44,15 @@ async def get_las_2020_list() -> List[Dict[str, Any]]:
         "Authorization": f"Bearer {bearer_token}",
         "Content-Type": "application/json",
     }
+    # Only item fields are used, so skip the other item metadata. Large pages
+    # avoid sequential round trips.
     params = {
         "expand": "fields",
+        "$select": "id",
+        "$top": "5000",
         "$filter": "fields/ReqPro1 eq 'Retro-Orbital Injection'",
     }
-    async with AsyncClient(headers=headers) as client:
+    async with AsyncClient(headers=headers, timeout=120) as client:
         session_handler = SessionHandler(client=client)
         list_items = await session_handler.get_list_items(
             list_items_url=settings.las_2020_url, params=params
@@ -138,6 +141,7 @@ async def get_health() -> HealthCheck:
     response_model=List[Las2020List],
 )
 async def get_las_2020(
+    request: Request,
     subject_id: str = Path(
         ...,
         openapi_examples={
@@ -147,17 +151,15 @@ async def get_las_2020(
                 "value": "805811",
             }
         },
-    )
+    ),
 ):
     """
     # LAS 2020 Endpoint
     Retrieve information from the LAS 2020 list for a given subject ID.
     """
-    las_2020_list = await get_las_2020_list()
+    las_2020_items = await request.app.state.las_2020_cache.get(subject_id)
     las_2020_models = [
-        Las2020List.model_validate(item["fields"])
-        for item in las_2020_list
-        if subject_id in item.get("fields", dict()).get("Title", "").split(" ")
+        Las2020List.model_validate(fields) for fields in las_2020_items
     ]
     return las_2020_models
 

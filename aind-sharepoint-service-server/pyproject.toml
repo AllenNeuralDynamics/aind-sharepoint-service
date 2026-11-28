@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "aind-sharepoint-service-server"
 description = "Package to serve data from Sharepoint."
 license = {text = "MIT"}
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 authors = [
     {name = "Allen Institute for Neural Dynamics"}
 ]
@@ -40,6 +40,7 @@ dev = [
     'pytest-env',
     'pytest-mock',
     'pytest_asyncio',
+    'httpx2',
 ]
 
 [tool.setuptools.packages.find]
@@ -50,7 +51,7 @@ version = {attr = "aind_sharepoint_service_server.__version__"}
 
 [tool.black]
 line-length = 79
-target_version = ['py310']
+target_version = ['py312']
 exclude = '''
 
 (
@@ -104,5 +105,6 @@ env = [
     "SHAREPOINT_NSB_PRESENT_LIST_ID=nsb_present_list_id",
     "SHAREPOINT_CLIENT_ID=client_id",
     "SHAREPOINT_CLIENT_SECRET=client_secret",
-    "SHAREPOINT_TENANT_ID=tenant_id"
+    "SHAREPOINT_TENANT_ID=tenant_id",
+    "SHAREPOINT_CACHE_REFRESH_INTERVAL=0"
 ]
