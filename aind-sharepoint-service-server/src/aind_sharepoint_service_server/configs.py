@@ -50,13 +50,6 @@ class Settings(SecretsManagerBaseSettings):
         title="Tenant ID",
         description="Tenant ID for the principal account.",
     )
-    cache_refresh_interval: int = Field(
-        default=300,
-        description=(
-            "Seconds between background refreshes of the cached LAS 2020 "
-            "list. Set to 0 to disable."
-        ),
-    )
     redis_url: Optional[RedisDsn] = Field(default=None)
     graph_api_url: ClassVar[str] = "https://graph.microsoft.com"
 

@@ -8,12 +8,37 @@ from azure.core.credentials import AccessToken
 from fastapi.testclient import TestClient
 
 from aind_sharepoint_service_server.route import (
+    build_las_2020_index,
     get_access_token,
+    get_las_2020_index,
     get_las_2020_list,
     get_nsb_2019_list,
     get_nsb_2023_list,
     get_nsb_present_list,
 )
+
+
+def test_build_las_2020_index(
+    mock_get_las_2020_list_items: List[Dict[str, Any]],
+):
+    """Tests each subject id in a Title maps to the item's fields once."""
+    duplicate = {"fields": {"Title": "797823 797823", "id": "dup"}}
+    index = build_las_2020_index(mock_get_las_2020_list_items + [duplicate])
+    assert {
+        "797822",
+        "797823",
+        "797824",
+        "794240",
+        "794241",
+        "794353",
+        "794354",
+        "796053",
+        "796054",
+    } == set(index.keys())
+    assert [
+        mock_get_las_2020_list_items[0]["fields"],
+        duplicate["fields"],
+    ] == index["797823"]
 
 
 @pytest.mark.asyncio
@@ -64,22 +89,46 @@ class TestRoute:
         mock_client.assert_called_once()
         assert 4 == len(list_items)
 
+    @patch("aind_sharepoint_service_server.route.get_las_2020_list")
+    async def test_get_las_2020_index(
+        self,
+        mock_get_las_2020_list: AsyncMock,
+        mock_get_las_2020_list_items: List[Dict[str, Any]],
+    ):
+        """Tests get_las_2020_index groups the list items by subject id"""
+        mock_get_las_2020_list.return_value = mock_get_las_2020_list_items
+        index = await get_las_2020_index()
+        assert [mock_get_las_2020_list_items[0]["fields"]] == index["797823"]
+        mock_get_las_2020_list.assert_awaited_once()
+
     async def test_get_las_2020(
         self,
         client: TestClient,
         mock_get_las_2020_list_items: List[Dict[str, Any]],
     ):
-        """Tests get_las_2020 route"""
+        """Tests get_las_2020 route returns the subject's items, or an empty
+        list for an unknown subject, and reads the index while holding the
+        lock so only one request downloads the list"""
         fields = [mock_get_las_2020_list_items[0]["fields"]]
-        with patch.object(
-            client.app.state.las_2020_cache,
-            "get",
-            AsyncMock(return_value=fields),
-        ) as mock_get:
+        lock = client.app.state.las_2020_lock
+
+        async def get_index():
+            """Fail if the lock is not held"""
+            assert lock.locked()
+            return {"797823": fields}
+
+        with patch(
+            "aind_sharepoint_service_server.route.get_las_2020_index",
+            side_effect=get_index,
+        ) as mock_get_index:
             response = client.get("/las_2020/797823")
+            unknown_response = client.get("/las_2020/000000")
         assert 200 == response.status_code
         assert 1 == len(response.json())
-        mock_get.assert_awaited_once_with("797823")
+        assert 200 == unknown_response.status_code
+        assert [] == unknown_response.json()
+        assert 2 == mock_get_index.await_count
+        assert not lock.locked()
 
     @patch("aind_sharepoint_service_server.route.get_access_token")
     @patch(
