@@ -85,11 +85,12 @@ def build_las_2020_index(
     return dict(index)
 
 
-@cache(expire=600)
+@cache(expire=21600)
 async def get_las_2020_index() -> Dict[str, List[Dict[str, Any]]]:
     """Get the LAS_2020 list items grouped by subject id. The whole index is
     cached under one key, so it is evicted all at once and a subject can't
-    be missing from a partly evicted index."""
+    be missing from a partly evicted index. The list changes rarely, so it
+    is cached for 6 hours."""
     return await to_thread(build_las_2020_index, await get_las_2020_list())
 
 
