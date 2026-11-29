@@ -1,5 +1,6 @@
 """Test routes"""
 
+import asyncio
 from typing import Any, Dict, List
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
@@ -50,6 +51,26 @@ class TestRoute:
         response = client.get("/healthcheck")
         assert 200 == response.status_code
         assert "OK" == response.json()["status"]
+
+    @patch("aind_sharepoint_service_server.route.ClientSecretCredential")
+    async def test_get_access_token_runs_off_event_loop(
+        self, mock_azure_credentials: MagicMock
+    ):
+        """Tests the blocking token request runs in a worker thread, not
+        on the event loop"""
+        running_loops = []
+
+        def get_token(*args):
+            """Record the event loop running in this thread, if any"""
+            try:
+                running_loops.append(asyncio.get_running_loop())
+            except RuntimeError:
+                running_loops.append(None)
+            return AccessToken(token="abc", expires_on=100)
+
+        mock_azure_credentials.return_value.get_token.side_effect = get_token
+        assert "abc" == await get_access_token()
+        assert [None] == running_loops
 
     @patch("aind_sharepoint_service_server.route.ClientSecretCredential")
     async def test_get_access_token(self, mock_azure_credentials: MagicMock):
@@ -134,10 +155,8 @@ class TestRoute:
     @patch(
         "aind_sharepoint_service_server.handler.SessionHandler.get_list_items"
     )
-    @patch("aind_sharepoint_service_server.route.AsyncClient")
     async def test_get_nsb_2023_list(
         self,
-        mock_client: MagicMock,
         mock_get_list_items: MagicMock,
         mock_get_access_token: MagicMock,
         mock_get_nsb_2023_list_items: List[Dict[str, Any]],
@@ -145,8 +164,9 @@ class TestRoute:
         """Tests get_nsb_2023_list method"""
         mock_get_access_token.return_value = "abc"
         mock_get_list_items.return_value = mock_get_nsb_2023_list_items
-        list_items = await get_nsb_2023_list(subject_id="657849")
-        mock_client.assert_called_once()
+        list_items = await get_nsb_2023_list(
+            subject_id="657849", client=MagicMock()
+        )
         assert 1 == len(list_items)
 
     @patch("aind_sharepoint_service_server.route.get_nsb_2023_list")
@@ -160,16 +180,17 @@ class TestRoute:
         mock_get_nsb_2023_list.return_value = mock_get_nsb_2023_list_items
         response = client.get("/nsb_2023/657849")
         assert 200 == response.status_code
+        mock_get_nsb_2023_list.assert_awaited_once_with(
+            subject_id="657849", client=client.app.state.graph_client
+        )
         assert 1 == len(response.json())
 
     @patch("aind_sharepoint_service_server.route.get_access_token")
     @patch(
         "aind_sharepoint_service_server.handler.SessionHandler.get_list_items"
     )
-    @patch("aind_sharepoint_service_server.route.AsyncClient")
     async def test_get_nsb_2019_list(
         self,
-        mock_client: MagicMock,
         mock_get_list_items: MagicMock,
         mock_get_access_token: MagicMock,
         mock_get_nsb_2019_list_items: List[Dict[str, Any]],
@@ -177,8 +198,9 @@ class TestRoute:
         """Tests get_nsb_2019_list method"""
         mock_get_access_token.return_value = "abc"
         mock_get_list_items.return_value = mock_get_nsb_2019_list_items
-        list_items = await get_nsb_2019_list(subject_id="656374")
-        mock_client.assert_called_once()
+        list_items = await get_nsb_2019_list(
+            subject_id="656374", client=MagicMock()
+        )
         assert 1 == len(list_items)
 
     @patch("aind_sharepoint_service_server.route.get_nsb_2019_list")
@@ -192,16 +214,17 @@ class TestRoute:
         mock_get_nsb_2019_list.return_value = mock_get_nsb_2019_list_items
         response = client.get("/nsb_2019/656374")
         assert 200 == response.status_code
+        mock_get_nsb_2019_list.assert_awaited_once_with(
+            subject_id="656374", client=client.app.state.graph_client
+        )
         assert 1 == len(response.json())
 
     @patch("aind_sharepoint_service_server.route.get_access_token")
     @patch(
         "aind_sharepoint_service_server.handler.SessionHandler.get_list_items"
     )
-    @patch("aind_sharepoint_service_server.route.AsyncClient")
     async def test_get_nsb_present_list(
         self,
-        mock_client: MagicMock,
         mock_get_list_items: MagicMock,
         mock_get_access_token: MagicMock,
         mock_get_nsb_present_list_items: List[Dict[str, Any]],
@@ -209,8 +232,9 @@ class TestRoute:
         """Tests get_nsb_present_list method"""
         mock_get_access_token.return_value = "abc"
         mock_get_list_items.return_value = mock_get_nsb_present_list_items
-        list_items = await get_nsb_present_list(subject_id="790025")
-        mock_client.assert_called_once()
+        list_items = await get_nsb_present_list(
+            subject_id="790025", client=MagicMock()
+        )
         assert 1 == len(list_items)
 
     @patch("aind_sharepoint_service_server.route.get_nsb_present_list")
@@ -226,6 +250,9 @@ class TestRoute:
         )
         response = client.get("/nsb_present/790025")
         assert 200 == response.status_code
+        mock_get_nsb_present_list.assert_awaited_once_with(
+            subject_id="790025", client=client.app.state.graph_client
+        )
         assert 1 == len(response.json())
 
 

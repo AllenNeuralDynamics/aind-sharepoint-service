@@ -31,11 +31,15 @@ async def get_access_token() -> str:
     str
 
     """
-    credentials: AccessToken = ClientSecretCredential(
+    credential = ClientSecretCredential(
         tenant_id=settings.tenant_id,
         client_id=settings.client_id,
         client_secret=settings.client_secret.get_secret_value(),
-    ).get_token(settings.resource_id)
+    )
+    # get_token makes a blocking HTTP request, so keep it off the event loop
+    credentials: AccessToken = await to_thread(
+        credential.get_token, settings.resource_id
+    )
     return credentials.token
 
 
@@ -95,7 +99,9 @@ async def get_las_2020_index() -> Dict[str, List[Dict[str, Any]]]:
 
 
 # Not worthwhile to cache results for NSB lists
-async def get_nsb_2019_list(subject_id: str) -> List[Dict[str, Any]]:
+async def get_nsb_2019_list(
+    subject_id: str, client: AsyncClient
+) -> List[Dict[str, Any]]:
     """Get the NSB_2019 list items"""
     bearer_token = await get_access_token()
     headers = {
@@ -106,15 +112,15 @@ async def get_nsb_2019_list(subject_id: str) -> List[Dict[str, Any]]:
         "expand": "fields",
         "$filter": f"fields/LabTracks_x0020_ID eq '{subject_id}'",
     }
-    async with AsyncClient(headers=headers) as client:
-        session_handler = SessionHandler(client=client)
-        list_items = await session_handler.get_list_items(
-            list_items_url=settings.nsb_2019_url, params=params
-        )
-    return list_items
+    session_handler = SessionHandler(client=client, headers=headers)
+    return await session_handler.get_list_items(
+        list_items_url=settings.nsb_2019_url, params=params
+    )
 
 
-async def get_nsb_2023_list(subject_id: str) -> List[Dict[str, Any]]:
+async def get_nsb_2023_list(
+    subject_id: str, client: AsyncClient
+) -> List[Dict[str, Any]]:
     """Get the NSB_2023 list items"""
     bearer_token = await get_access_token()
     headers = {
@@ -125,15 +131,15 @@ async def get_nsb_2023_list(subject_id: str) -> List[Dict[str, Any]]:
         "expand": "fields",
         "$filter": f"fields/LabTracks_x0020_ID1 eq '{subject_id}'",
     }
-    async with AsyncClient(headers=headers) as client:
-        session_handler = SessionHandler(client=client)
-        list_items = await session_handler.get_list_items(
-            list_items_url=settings.nsb_2023_url, params=params
-        )
-    return list_items
+    session_handler = SessionHandler(client=client, headers=headers)
+    return await session_handler.get_list_items(
+        list_items_url=settings.nsb_2023_url, params=params
+    )
 
 
-async def get_nsb_present_list(subject_id: str) -> List[Dict[str, Any]]:
+async def get_nsb_present_list(
+    subject_id: str, client: AsyncClient
+) -> List[Dict[str, Any]]:
     """Get the NSB Present list items"""
     bearer_token = await get_access_token()
     headers = {
@@ -144,12 +150,10 @@ async def get_nsb_present_list(subject_id: str) -> List[Dict[str, Any]]:
         "expand": "fields",
         "$filter": f"fields/LabTracks_x0020_ID1 eq '{subject_id}'",
     }
-    async with AsyncClient(headers=headers) as client:
-        session_handler = SessionHandler(client=client)
-        list_items = await session_handler.get_list_items(
-            list_items_url=settings.nsb_present_url, params=params
-        )
-    return list_items
+    session_handler = SessionHandler(client=client, headers=headers)
+    return await session_handler.get_list_items(
+        list_items_url=settings.nsb_present_url, params=params
+    )
 
 
 @router.get(
@@ -207,6 +211,7 @@ async def get_las_2020(
     response_model=List[NSB2019List],
 )
 async def get_nsb_2019(
+    request: Request,
     subject_id: str = Path(
         ...,
         openapi_examples={
@@ -216,14 +221,16 @@ async def get_nsb_2019(
                 "value": "656374",
             }
         },
-    )
+    ),
 ):
     """
     # NSB 2019 Endpoint
     Retrieve information from the NSB 2019 list for a given subject ID.
     """
 
-    nsb_2019_list = await get_nsb_2019_list(subject_id=subject_id)
+    nsb_2019_list = await get_nsb_2019_list(
+        subject_id=subject_id, client=request.app.state.graph_client
+    )
     nsb_2019_models = [
         NSB2019List.model_validate(item["fields"]) for item in nsb_2019_list
     ]
@@ -235,6 +242,7 @@ async def get_nsb_2019(
     response_model=List[NSB2023List],
 )
 async def get_nsb_2023(
+    request: Request,
     subject_id: str = Path(
         ...,
         openapi_examples={
@@ -244,14 +252,16 @@ async def get_nsb_2023(
                 "value": "657849",
             }
         },
-    )
+    ),
 ):
     """
     # NSB 2023 Endpoint
     Retrieve information from the NSB 2023-Archive list for a given subject ID.
     """
 
-    nsb_2023_list = await get_nsb_2023_list(subject_id=subject_id)
+    nsb_2023_list = await get_nsb_2023_list(
+        subject_id=subject_id, client=request.app.state.graph_client
+    )
     nsb_2023_models = [
         NSB2023List.model_validate(item["fields"]) for item in nsb_2023_list
     ]
@@ -263,6 +273,7 @@ async def get_nsb_2023(
     response_model=List[NSB2023List],
 )
 async def get_nsb_present(
+    request: Request,
     subject_id: str = Path(
         ...,
         openapi_examples={
@@ -272,14 +283,16 @@ async def get_nsb_present(
                 "value": "790025",
             }
         },
-    )
+    ),
 ):
     """
     # NSB Present Endpoint
     Retrieve information from the NSB 2023-Present list for a given subject ID.
     """
 
-    nsb_present_list = await get_nsb_present_list(subject_id=subject_id)
+    nsb_present_list = await get_nsb_present_list(
+        subject_id=subject_id, client=request.app.state.graph_client
+    )
     nsb_present_models = [
         NSB2023List.model_validate(item["fields"]) for item in nsb_present_list
     ]

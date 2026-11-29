@@ -21,15 +21,33 @@ class TestSessionHandler:
         assert len(result) == 4
         mock_get_las_2020_responses.get.assert_has_calls(
             [
-                call("", params=dict()),
+                call("", params=dict(), headers=None),
                 call(
                     "https://graph.microsoft.com/v1.0/sites/las_site_id/lists"
                     "/las_2020_list_id/items?expand=fields&$filter=fields%2f"
                     "ReqPro1+eq+%27Retro-Orbital+Injection%27&$skiptoken="
                     "some_skip_token",
                     params=None,
+                    headers=None,
                 ),
             ]
+        )
+
+    async def test_get_list_items_sends_headers(self):
+        """Tests the headers are sent with each request, so a shared client
+        can be used."""
+        request = Request("GET", "https://example.com")
+        mock_client = MagicMock()
+        mock_client.get = AsyncMock(
+            return_value=Response(200, json={"value": []}, request=request)
+        )
+        headers = {"Authorization": "Bearer abc"}
+        session_handler = SessionHandler(client=mock_client, headers=headers)
+        await session_handler.get_list_items(
+            list_items_url="https://example.com", params=dict()
+        )
+        mock_client.get.assert_awaited_once_with(
+            "https://example.com", params=dict(), headers=headers
         )
 
     @patch("aind_sharepoint_service_server.handler.sleep")
