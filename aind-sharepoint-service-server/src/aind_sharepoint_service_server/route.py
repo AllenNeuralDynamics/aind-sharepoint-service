@@ -1,5 +1,7 @@
 """Module to handle endpoint responses"""
 
+from asyncio import to_thread
+from collections import defaultdict
 from typing import Any, Dict, List
 
 from azure.core.credentials import AccessToken
@@ -58,6 +60,38 @@ async def get_las_2020_list() -> List[Dict[str, Any]]:
             list_items_url=settings.las_2020_url, params=params
         )
     return list_items
+
+
+def build_las_2020_index(
+    items: List[Dict[str, Any]],
+) -> Dict[str, List[Dict[str, Any]]]:
+    """
+    Group list items by each word in their Title, which holds subject ids.
+    Parameters
+    ----------
+    items : List[Dict[str, Any]]
+
+    Returns
+    -------
+    Dict[str, List[Dict[str, Any]]]
+      Maps each word in a Title to the matching items' fields.
+
+    """
+    index = defaultdict(list)
+    for item in items:
+        fields = item.get("fields", dict())
+        for word in dict.fromkeys(fields.get("Title", "").split(" ")):
+            index[word].append(fields)
+    return dict(index)
+
+
+@cache(expire=21600)
+async def get_las_2020_index() -> Dict[str, List[Dict[str, Any]]]:
+    """Get the LAS_2020 list items grouped by subject id. The whole index is
+    cached under one key, so it is evicted all at once and a subject can't
+    be missing from a partly evicted index. The list changes rarely, so it
+    is cached for 6 hours."""
+    return await to_thread(build_las_2020_index, await get_las_2020_list())
 
 
 # Not worthwhile to cache results for NSB lists
@@ -157,7 +191,11 @@ async def get_las_2020(
     # LAS 2020 Endpoint
     Retrieve information from the LAS 2020 list for a given subject ID.
     """
-    las_2020_items = await request.app.state.las_2020_cache.get(subject_id)
+    # Only one request downloads the list on a cache miss. The others wait,
+    # then read it from the cache.
+    async with request.app.state.las_2020_lock:
+        las_2020_index = await get_las_2020_index()
+    las_2020_items = las_2020_index.get(subject_id, [])
     las_2020_models = [
         Las2020List.model_validate(fields) for fields in las_2020_items
     ]

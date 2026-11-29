@@ -2,7 +2,7 @@
 
 import logging
 import os
-from asyncio import create_task
+from asyncio import Lock
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -15,11 +15,14 @@ from fastapi_cache.backends.redis import RedisBackend
 
 # from redis import asyncio as aioredis  # noqa
 from redis.asyncio import from_url  # noqa
+from redis.asyncio.retry import Retry
+from redis.backoff import ExponentialBackoff
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from aind_sharepoint_service_server import __version__ as service_version
 from aind_sharepoint_service_server.configs import settings
-from aind_sharepoint_service_server.list_cache import ListIndexCache
-from aind_sharepoint_service_server.route import get_las_2020_list, router
+from aind_sharepoint_service_server.route import router
 
 # The log level can be set by adding an environment variable before launch.
 log_level = os.getenv("LOG_LEVEL", "INFO")
@@ -37,24 +40,22 @@ Service to pull data from Sharepoint.
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """Init cache and add to lifespan of app"""
     # noinspection PyUnresolvedReferences
-    app.state.las_2020_cache = ListIndexCache(
-        name="las_2020", fetch_items=get_las_2020_list
-    )
+    app.state.las_2020_lock = Lock()
     if settings.redis_url is not None:
-        redis = from_url(settings.redis_url.unicode_string())
+        # Time out instead of hanging if Redis is unreachable, and replace
+        # dead connections (e.g., after a Redis restart) instead of failing
+        redis = from_url(
+            settings.redis_url.unicode_string(),
+            socket_timeout=5,
+            socket_connect_timeout=5,
+            health_check_interval=30,
+            retry=Retry(ExponentialBackoff(), 3),
+            retry_on_error=[RedisConnectionError, RedisTimeoutError],
+        )
         FastAPICache.init(RedisBackend(redis), prefix="fastapi-cache")
     else:
         FastAPICache.init(InMemoryBackend(), prefix="fastapi-cache")
-    refresh_task = None
-    if settings.cache_refresh_interval > 0:
-        refresh_task = create_task(
-            app.state.las_2020_cache.refresh_periodically(
-                interval=settings.cache_refresh_interval
-            )
-        )
     yield
-    if refresh_task is not None:
-        refresh_task.cancel()
 
 
 # noinspection PyTypeChecker
