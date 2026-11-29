@@ -31,11 +31,15 @@ async def get_access_token() -> str:
     str
 
     """
-    credentials: AccessToken = ClientSecretCredential(
+    credential = ClientSecretCredential(
         tenant_id=settings.tenant_id,
         client_id=settings.client_id,
         client_secret=settings.client_secret.get_secret_value(),
-    ).get_token(settings.resource_id)
+    )
+    # get_token makes a blocking HTTP request, so keep it off the event loop
+    credentials: AccessToken = await to_thread(
+        credential.get_token, settings.resource_id
+    )
     return credentials.token
 
 
