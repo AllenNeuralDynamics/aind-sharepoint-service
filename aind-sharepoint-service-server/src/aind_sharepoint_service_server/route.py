@@ -199,6 +199,7 @@ async def get_nsb_present_list(
     response_description="Return HTTP Status Code 200 (OK)",
     status_code=status.HTTP_200_OK,
     response_model=HealthCheck,
+    operation_id="get_health",
 )
 async def get_health() -> HealthCheck:
     """
@@ -213,6 +214,7 @@ async def get_health() -> HealthCheck:
 @router.get(
     "/las_2020/{subject_id}",
     response_model=List[Las2020List],
+    operation_id="get_las_2020",
 )
 async def get_las_2020(
     request: Request,
@@ -245,6 +247,7 @@ async def get_las_2020(
 @router.get(
     "/nsb_2019/{subject_id}",
     response_model=List[NSB2019List],
+    operation_id="get_nsb_2019",
 )
 async def get_nsb_2019(
     request: Request,
@@ -276,6 +279,7 @@ async def get_nsb_2019(
 @router.get(
     "/nsb_2023/{subject_id}",
     response_model=List[NSB2023List],
+    operation_id="get_nsb_2023",
 )
 async def get_nsb_2023(
     request: Request,
@@ -307,6 +311,7 @@ async def get_nsb_2023(
 @router.get(
     "/nsb_present/{subject_id}",
     response_model=List[NSB2023List],
+    operation_id="get_nsb_present",
 )
 async def get_nsb_present(
     request: Request,
