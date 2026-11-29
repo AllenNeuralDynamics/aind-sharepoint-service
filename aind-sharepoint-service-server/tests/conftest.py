@@ -19,6 +19,17 @@ patch(
 ).start()
 
 
+@pytest.fixture(autouse=True)
+def new_credential_per_test() -> Generator[None, Any, None]:
+    """Clear the shared credential, so each test gets a new one and
+    patches of ClientSecretCredential take effect."""
+    from aind_sharepoint_service_server.route import get_credential
+
+    get_credential.cache_clear()
+    yield
+    get_credential.cache_clear()
+
+
 @pytest.fixture(scope="session")
 def mock_get_las_2020_responses() -> AsyncMock:
     """Mock responses fetching LAS 2020 list"""

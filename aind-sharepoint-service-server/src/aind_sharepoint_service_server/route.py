@@ -2,6 +2,8 @@
 
 from asyncio import to_thread
 from collections import defaultdict
+from functools import lru_cache
+from threading import Lock
 from typing import Any, Dict, List
 
 from azure.core.credentials import AccessToken
@@ -20,27 +22,61 @@ from aind_sharepoint_service_server.models.nsb_2023 import NSB2023List
 router = APIRouter()
 
 
-@cache(expire=3360)
+# Held while getting a token, so when a new one is needed, one caller
+# requests it and concurrent callers wait for it instead of each requesting
+# their own
+_token_lock = Lock()
+
+
+@lru_cache(maxsize=1)
+def get_credential() -> ClientSecretCredential:
+    """
+    Credential shared by all requests. It keeps its access tokens in memory
+    and only requests a new one shortly before the current one expires.
+
+    Returns
+    -------
+    ClientSecretCredential
+
+    """
+    return ClientSecretCredential(
+        tenant_id=settings.tenant_id,
+        client_id=settings.client_id,
+        client_secret=settings.client_secret.get_secret_value(),
+    )
+
+
+def get_token(scope: str) -> AccessToken:
+    """
+    Get an access token for a scope from the shared credential. This can
+    make a blocking HTTP request, so call it from a worker thread.
+
+    Parameters
+    ----------
+    scope : str
+
+    Returns
+    -------
+    AccessToken
+
+    """
+    with _token_lock:
+        return get_credential().get_token(scope)
+
+
 async def get_access_token() -> str:
     """
-    Get access token from either Azure or cache. Token is valid for 60 minutes.
-    We set cache lifespan to 56 minutes.
+    Get an access token for Microsoft Graph from the shared credential.
 
     Returns
     -------
     str
 
     """
-    credential = ClientSecretCredential(
-        tenant_id=settings.tenant_id,
-        client_id=settings.client_id,
-        client_secret=settings.client_secret.get_secret_value(),
-    )
-    # get_token makes a blocking HTTP request, so keep it off the event loop
-    credentials: AccessToken = await to_thread(
-        credential.get_token, settings.resource_id
-    )
-    return credentials.token
+    # get_token can make a blocking HTTP request, so keep it off the event
+    # loop
+    access_token = await to_thread(get_token, settings.resource_id)
+    return access_token.token
 
 
 async def get_las_2020_list() -> List[Dict[str, Any]]:

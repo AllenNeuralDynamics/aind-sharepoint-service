@@ -1,6 +1,7 @@
 """Test routes"""
 
 import asyncio
+import time
 from typing import Any, Dict, List
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
@@ -51,6 +52,29 @@ class TestRoute:
         response = client.get("/healthcheck")
         assert 200 == response.status_code
         assert "OK" == response.json()["status"]
+
+    @patch("aind_sharepoint_service_server.route.ClientSecretCredential")
+    async def test_get_access_token_concurrent_calls(
+        self, mock_azure_credentials: MagicMock
+    ):
+        """Tests concurrent calls share one credential and get tokens one
+        at a time, so a new token is only requested once"""
+        in_flight = []
+        overlapped = []
+
+        def get_token(*args):
+            """Record whether another get_token call was running"""
+            overlapped.append(bool(in_flight))
+            in_flight.append(1)
+            time.sleep(0.001)
+            in_flight.pop()
+            return AccessToken(token="abc", expires_on=100)
+
+        mock_azure_credentials.return_value.get_token.side_effect = get_token
+        tokens = await asyncio.gather(*[get_access_token() for _ in range(32)])
+        assert ["abc"] * 32 == tokens
+        mock_azure_credentials.assert_called_once()
+        assert not any(overlapped)
 
     @patch("aind_sharepoint_service_server.route.ClientSecretCredential")
     async def test_get_access_token_runs_off_event_loop(
