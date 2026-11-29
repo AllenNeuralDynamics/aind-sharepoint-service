@@ -12,14 +12,20 @@ MAX_ATTEMPTS = 3
 class SessionHandler:
     """Handle pulling data from Sharepoint lists"""
 
-    def __init__(self, client: AsyncClient):
+    def __init__(
+        self, client: AsyncClient, headers: Optional[Dict[str, str]] = None
+    ):
         """
         Class constructor.
         Parameters
         ----------
         client : AsyncClient
+        headers : Optional[Dict[str, str]]
+          Sent with each request, e.g., the auth header when the client is
+          shared between requests.
         """
         self.client = client
+        self.headers = headers
 
     async def _get(
         self, url: str, params: Optional[Dict[str, str]] = None
@@ -38,7 +44,9 @@ class SessionHandler:
 
         """
         for attempt in range(MAX_ATTEMPTS):
-            response = await self.client.get(url, params=params)
+            response = await self.client.get(
+                url, params=params, headers=self.headers
+            )
             if (
                 response.status_code not in RETRY_STATUS_CODES
                 or attempt == MAX_ATTEMPTS - 1

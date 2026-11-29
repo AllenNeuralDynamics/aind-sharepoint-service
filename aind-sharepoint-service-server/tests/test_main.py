@@ -3,6 +3,7 @@
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from httpx import Timeout
 from redis.asyncio.retry import Retry
 from redis.exceptions import ConnectionError, TimeoutError
 
@@ -29,6 +30,17 @@ class TestMain:
         assert kwargs["health_check_interval"] == 30
         assert isinstance(kwargs["retry"], Retry)
         assert kwargs["retry_on_error"] == [ConnectionError, TimeoutError]
+
+    def test_app_shares_graph_client(self):
+        """Tests the shared Graph client is created with explicit timeouts
+        and closed on shutdown."""
+        from aind_sharepoint_service_server.main import app
+
+        with TestClient(app):
+            graph_client = app.state.graph_client
+            assert Timeout(15, connect=10) == graph_client.timeout
+            assert not graph_client.is_closed
+        assert graph_client.is_closed
 
     def test_operation_ids_are_set(self, client: TestClient):
         """Test that operation_id is set to route name for all APIRoutes."""
