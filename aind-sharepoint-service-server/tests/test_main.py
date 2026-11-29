@@ -5,6 +5,8 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from redis.asyncio.retry import Retry
+from redis.exceptions import ConnectionError, TimeoutError
 
 from aind_sharepoint_service_server.configs import settings
 from aind_sharepoint_service_server.route import router
@@ -20,8 +22,16 @@ class TestMain:
 
     def test_app_with_redis(self, client_with_redis: TestClient):
         """Tests client is instantiated correctly when redis_url set."""
+        from aind_sharepoint_service_server import main
+
         response = client_with_redis.get("/healthcheck")
         assert 200 == response.status_code
+        kwargs = main.from_url.call_args.kwargs
+        assert kwargs["socket_timeout"] == 5
+        assert kwargs["socket_connect_timeout"] == 5
+        assert kwargs["health_check_interval"] == 30
+        assert isinstance(kwargs["retry"], Retry)
+        assert kwargs["retry_on_error"] == [ConnectionError, TimeoutError]
 
     def test_operation_ids_are_set(self, client: TestClient):
         """Test that operation_id is set to route name for all APIRoutes."""
