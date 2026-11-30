@@ -3,6 +3,7 @@
 from asyncio import to_thread
 from collections import defaultdict
 from threading import Lock
+from time import monotonic
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from azure.core.credentials import AccessToken
@@ -11,6 +12,7 @@ from fastapi import APIRouter, Path, Request, Response, status
 from fastapi_cache.decorator import cache
 from fastapi_cache.key_builder import default_key_builder
 from httpx import AsyncClient
+from starlette.datastructures import State
 
 from aind_sharepoint_service_server.configs import settings
 from aind_sharepoint_service_server.handler import SessionHandler
@@ -161,6 +163,44 @@ async def get_las_2020_index(
     )
 
 
+# How long each process keeps the parsed LAS_2020 index in memory before
+# reading the shared copy in the cache again. Reading and parsing the whole
+# index on every request made concurrent requests wait on each other.
+LAS_2020_MEMORY_SECONDS = 600
+
+
+async def get_las_2020_index_in_memory(
+    state: State, credential: ClientSecretCredential
+) -> Dict[str, List[Dict[str, Any]]]:
+    """
+    Get the LAS_2020 index from this process's memory. When it's missing or
+    older than LAS_2020_MEMORY_SECONDS, read it from the cache, which
+    downloads the list if the cache doesn't have it. Only one request
+    reads it at a time; the others wait and then use the copy in memory.
+
+    Parameters
+    ----------
+    state : State
+      The app state, which holds the index, when it expires, and the lock.
+    credential : ClientSecretCredential
+
+    Returns
+    -------
+    Dict[str, List[Dict[str, Any]]]
+
+    """
+    if monotonic() < state.las_2020_expires_at:
+        return state.las_2020_index
+    async with state.las_2020_lock:
+        # Another request may have read it while we waited
+        if monotonic() >= state.las_2020_expires_at:
+            state.las_2020_index = await get_las_2020_index(
+                credential=credential
+            )
+            state.las_2020_expires_at = monotonic() + LAS_2020_MEMORY_SECONDS
+    return state.las_2020_index
+
+
 # Not worthwhile to cache results for NSB lists
 async def get_nsb_2019_list(
     subject_id: str, client: AsyncClient, credential: ClientSecretCredential
@@ -260,12 +300,9 @@ async def get_las_2020(
     # LAS 2020 Endpoint
     Retrieve information from the LAS 2020 list for a given subject ID.
     """
-    # Only one request downloads the list on a cache miss. The others wait,
-    # then read it from the cache.
-    async with request.app.state.las_2020_lock:
-        las_2020_index = await get_las_2020_index(
-            credential=request.app.state.credential
-        )
+    las_2020_index = await get_las_2020_index_in_memory(
+        request.app.state, request.app.state.credential
+    )
     las_2020_items = las_2020_index.get(subject_id, [])
     las_2020_models = [
         Las2020List.model_validate(fields) for fields in las_2020_items

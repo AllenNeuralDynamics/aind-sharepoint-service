@@ -42,6 +42,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """Init cache and add to lifespan of app"""
     # noinspection PyUnresolvedReferences
     app.state.las_2020_lock = Lock()
+    # The parsed LAS 2020 index this process serves requests from, and when
+    # it should be read from the cache again
+    app.state.las_2020_index = {}
+    app.state.las_2020_expires_at = float("-inf")
     # Shared by the NSB list requests so they reuse connections to Graph
     # instead of opening new ones for every request. The metadata service
     # waits up to 20 seconds for these, so give up before then.

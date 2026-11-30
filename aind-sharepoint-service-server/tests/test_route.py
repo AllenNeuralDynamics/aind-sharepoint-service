@@ -10,11 +10,13 @@ from azure.core.credentials import AccessToken
 from azure.identity import ClientSecretCredential
 from fastapi.testclient import TestClient
 from fastapi_cache.key_builder import default_key_builder
+from starlette.datastructures import State
 
 from aind_sharepoint_service_server.route import (
     build_las_2020_index,
     get_access_token,
     get_las_2020_index,
+    get_las_2020_index_in_memory,
     get_las_2020_list,
     get_nsb_2019_list,
     get_nsb_2023_list,
@@ -184,21 +186,13 @@ class TestRoute:
         mock_get_las_2020_list_items: List[Dict[str, Any]],
     ):
         """Tests get_las_2020 route returns the subject's items, or an empty
-        list for an unknown subject, and reads the index while holding the
-        lock so only one request downloads the list"""
+        list for an unknown subject, reading the index once with the shared
+        credential and then serving from memory"""
         fields = [mock_get_las_2020_list_items[0]["fields"]]
-        lock = client.app.state.las_2020_lock
-
-        async def get_index(credential):
-            """Fail if the lock is not held or the shared credential is not
-            used"""
-            assert lock.locked()
-            assert client.app.state.credential is credential
-            return {"797823": fields}
-
+        client.app.state.las_2020_expires_at = float("-inf")
         with patch(
             "aind_sharepoint_service_server.route.get_las_2020_index",
-            side_effect=get_index,
+            return_value={"797823": fields},
         ) as mock_get_index:
             response = client.get("/las_2020/797823")
             unknown_response = client.get("/las_2020/000000")
@@ -206,8 +200,46 @@ class TestRoute:
         assert 1 == len(response.json())
         assert 200 == unknown_response.status_code
         assert [] == unknown_response.json()
+        mock_get_index.assert_awaited_once_with(
+            credential=client.app.state.credential
+        )
+        client.app.state.las_2020_expires_at = float("-inf")
+
+    @patch("aind_sharepoint_service_server.route.get_las_2020_index")
+    async def test_get_las_2020_index_in_memory(
+        self, mock_get_index: AsyncMock
+    ):
+        """Tests concurrent requests on an empty memory read the index from
+        the cache once, while holding the lock, and later requests use the
+        copy in memory until it expires"""
+        state = State()
+        state.las_2020_lock = asyncio.Lock()
+        state.las_2020_index = {}
+        state.las_2020_expires_at = float("-inf")
+        credential = MagicMock()
+
+        async def get_index(credential):
+            """A slow read of the cache that requires the lock"""
+            assert state.las_2020_lock.locked()
+            await asyncio.sleep(0.01)
+            return {"797823": [{"Title": "797823"}]}
+
+        mock_get_index.side_effect = get_index
+        results = await asyncio.gather(
+            *[
+                get_las_2020_index_in_memory(state, credential)
+                for _ in range(32)
+            ]
+        )
+        assert all(r == {"797823": [{"Title": "797823"}]} for r in results)
+        mock_get_index.assert_awaited_once_with(credential=credential)
+
+        await get_las_2020_index_in_memory(state, credential)
+        assert 1 == mock_get_index.await_count
+
+        state.las_2020_expires_at = float("-inf")
+        await get_las_2020_index_in_memory(state, credential)
         assert 2 == mock_get_index.await_count
-        assert not lock.locked()
 
     @patch("aind_sharepoint_service_server.route.get_access_token")
     @patch(
