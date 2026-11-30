@@ -40,6 +40,8 @@ class TestMain:
 
         with TestClient(app):
             graph_client = app.state.graph_client
+            assert {} == app.state.las_2020_index
+            assert float("-inf") == app.state.las_2020_expires_at
             assert Timeout(15, connect=10) == graph_client.timeout
             assert not graph_client.is_closed
         assert graph_client.is_closed
