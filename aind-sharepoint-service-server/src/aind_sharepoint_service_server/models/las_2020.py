@@ -1105,7 +1105,7 @@ class Las2020List(BaseModel, extra="allow"):
     request_status2: Annotated[
         LASRequeststatus2, WrapValidator(optional_enum)
     ] = Field(
-        default="New",
+        default=LASRequeststatus2.NEW,
         alias="RequestStatus2",
         title="RequestStatus2",
         description="New, In Progress, Complete, Cancelled",
@@ -1480,7 +1480,7 @@ class Las2020List(BaseModel, extra="allow"):
         default=None, alias="roVolV5d", title="roVolV5d"
     )
     ro_where: Annotated[LASRowhere, WrapValidator(optional_enum)] = Field(
-        default="LAS Drop box in Vivarium -80 freezer",
+        default=LASRowhere.LAS_DROP_BOX_IN_VIVARIU,
         alias="roWhere",
         title="roWhere",
     )
@@ -1496,7 +1496,7 @@ class Las2020List(BaseModel, extra="allow"):
         description="Specimen Delivery Location",
     )
     species: Annotated[LASSpecies, WrapValidator(optional_enum)] = Field(
-        default="Mouse", alias="Species", title="Species"
+        default=LASSpecies.MOUSE, alias="Species", title="Species"
     )
     tam: Optional[bool] = Field(default=None, alias="TAM", title="TAM")
     tam_age: Optional[str] = Field(
