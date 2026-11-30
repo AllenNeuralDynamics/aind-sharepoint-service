@@ -5894,7 +5894,7 @@ class NSB2023List(BaseModel, extra="allow"):
     iacuc_protocol: Annotated[
         NSB2023IacucProtocol, WrapValidator(optional_enum)
     ] = Field(
-        default="Select...",
+        default=NSB2023IacucProtocol.SELECT,
         alias="IACUC_x0020_Protocol_x0020__x002",
         title="IACUC Protocol",
         description=(
@@ -6091,7 +6091,7 @@ class NSB2023List(BaseModel, extra="allow"):
     li_ms_required: Annotated[
         NSB2023LimsRequired, WrapValidator(optional_enum)
     ] = Field(
-        default="Select...",
+        default=NSB2023LimsRequired.SELECT,
         alias="LIMs_x0020_Required",
         title="LIMS Required",
         description="Is LIMS or SLIMS Entry required",
@@ -6135,7 +6135,7 @@ class NSB2023List(BaseModel, extra="allow"):
         title="Follow up Nanoject Number",
     )
     non_x002d_nsb_surgeon: Optional[bool] = Field(
-        default="0",
+        default=False,
         alias="Non_x002d_NSB_x0020_Surgeon",
         title="Non-NSB Surgeon",
         description=(
@@ -6198,10 +6198,18 @@ class NSB2023List(BaseModel, extra="allow"):
     )
     ret_setting0: Annotated[
         NSB2023Inj1Retsetting, WrapValidator(optional_enum)
-    ] = Field(default="Off", alias="retSetting0", title="Inj1retSetting")
+    ] = Field(
+        default=NSB2023Inj1Retsetting.OFF,
+        alias="retSetting0",
+        title="Inj1retSetting",
+    )
     ret_setting1: Annotated[
         NSB2023Inj2Retsetting, WrapValidator(optional_enum)
-    ] = Field(default="Off", alias="retSetting1", title="Inj2retSetting")
+    ] = Field(
+        default=NSB2023Inj2Retsetting.OFF,
+        alias="retSetting1",
+        title="Inj2retSetting",
+    )
     round1_inj_isolevel: Optional[float] = Field(
         default=None, alias="Round1InjIsolevel", title="Follow up Iso Level"
     )

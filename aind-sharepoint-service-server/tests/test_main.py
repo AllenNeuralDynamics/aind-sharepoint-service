@@ -1,5 +1,7 @@
 """Module to test main app"""
 
+from unittest.mock import MagicMock, patch
+
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
@@ -41,6 +43,22 @@ class TestMain:
             assert Timeout(15, connect=10) == graph_client.timeout
             assert not graph_client.is_closed
         assert graph_client.is_closed
+
+    @patch("aind_sharepoint_service_server.main.ClientSecretCredential")
+    def test_app_shares_credential(self, mock_credential: MagicMock):
+        """Tests the shared Azure credential is created from the settings at
+        startup and closed on shutdown."""
+        from aind_sharepoint_service_server.main import app
+
+        with TestClient(app):
+            assert mock_credential.return_value is app.state.credential
+            mock_credential.assert_called_once_with(
+                tenant_id="tenant-id",
+                client_id="client_id",
+                client_secret="client_secret",
+            )
+            mock_credential.return_value.close.assert_not_called()
+        mock_credential.return_value.close.assert_called_once()
 
     def test_operation_ids_are_set(self, client: TestClient):
         """Test that operation_id is set to route name for all APIRoutes."""
