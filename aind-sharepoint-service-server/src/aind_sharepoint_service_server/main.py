@@ -6,6 +6,7 @@ from asyncio import Lock
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from azure.identity import ClientSecretCredential
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi_cache import FastAPICache
@@ -45,6 +46,13 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # instead of opening new ones for every request. The metadata service
     # waits up to 20 seconds for these, so give up before then.
     app.state.graph_client = AsyncClient(timeout=Timeout(15, connect=10))
+    # Shared by all requests. It keeps its access tokens in memory and only
+    # requests a new one shortly before the current one expires.
+    app.state.credential = ClientSecretCredential(
+        tenant_id=settings.tenant_id,
+        client_id=settings.client_id,
+        client_secret=settings.client_secret.get_secret_value(),
+    )
     if settings.redis_url is not None:
         # Time out instead of hanging if Redis is unreachable, and replace
         # dead connections (e.g., after a Redis restart) instead of failing
@@ -61,6 +69,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         FastAPICache.init(InMemoryBackend(), prefix="fastapi-cache")
     yield
     await app.state.graph_client.aclose()
+    app.state.credential.close()
 
 
 # noinspection PyTypeChecker

@@ -2,14 +2,14 @@
 
 from asyncio import to_thread
 from collections import defaultdict
-from functools import lru_cache
 from threading import Lock
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from azure.core.credentials import AccessToken
 from azure.identity import ClientSecretCredential
-from fastapi import APIRouter, Path, Request, status
+from fastapi import APIRouter, Path, Request, Response, status
 from fastapi_cache.decorator import cache
+from fastapi_cache.key_builder import default_key_builder
 from httpx import AsyncClient
 
 from aind_sharepoint_service_server.configs import settings
@@ -28,31 +28,15 @@ router = APIRouter()
 _token_lock = Lock()
 
 
-@lru_cache(maxsize=1)
-def get_credential() -> ClientSecretCredential:
-    """
-    Credential shared by all requests. It keeps its access tokens in memory
-    and only requests a new one shortly before the current one expires.
-
-    Returns
-    -------
-    ClientSecretCredential
-
-    """
-    return ClientSecretCredential(
-        tenant_id=settings.tenant_id,
-        client_id=settings.client_id,
-        client_secret=settings.client_secret.get_secret_value(),
-    )
-
-
-def get_token(scope: str) -> AccessToken:
+def get_token(credential: ClientSecretCredential, scope: str) -> AccessToken:
     """
     Get an access token for a scope from the shared credential. This can
     make a blocking HTTP request, so call it from a worker thread.
 
     Parameters
     ----------
+    credential : ClientSecretCredential
+      The credential shared by all requests, created in the app lifespan.
     scope : str
 
     Returns
@@ -61,12 +45,17 @@ def get_token(scope: str) -> AccessToken:
 
     """
     with _token_lock:
-        return get_credential().get_token(scope)
+        return credential.get_token(scope)
 
 
-async def get_access_token() -> str:
+async def get_access_token(credential: ClientSecretCredential) -> str:
     """
     Get an access token for Microsoft Graph from the shared credential.
+
+    Parameters
+    ----------
+    credential : ClientSecretCredential
+      The credential shared by all requests, created in the app lifespan.
 
     Returns
     -------
@@ -75,13 +64,15 @@ async def get_access_token() -> str:
     """
     # get_token can make a blocking HTTP request, so keep it off the event
     # loop
-    access_token = await to_thread(get_token, settings.resource_id)
+    access_token = await to_thread(get_token, credential, settings.resource_id)
     return access_token.token
 
 
-async def get_las_2020_list() -> List[Dict[str, Any]]:
+async def get_las_2020_list(
+    credential: ClientSecretCredential,
+) -> List[Dict[str, Any]]:
     """Get the LAS_2020 list items"""
-    bearer_token = await get_access_token()
+    bearer_token = await get_access_token(credential)
     headers = {
         "Authorization": f"Bearer {bearer_token}",
         "Content-Type": "application/json",
@@ -125,21 +116,57 @@ def build_las_2020_index(
     return dict(index)
 
 
-@cache(expire=21600)
-async def get_las_2020_index() -> Dict[str, List[Dict[str, Any]]]:
+def key_builder_without_credential(
+    func: Callable[..., Any],
+    namespace: str = "",
+    *,
+    request: Optional[Request] = None,
+    response: Optional[Response] = None,
+    args: Tuple[Any, ...],
+    kwargs: Dict[str, Any],
+) -> str:
+    """
+    Build the default cache key, leaving out the credential. Its repr holds
+    its memory address, so it would give each process and each restart its
+    own key. Without it, the key is the same as when the function took no
+    credential, and all replicas share one cached value.
+
+    Returns
+    -------
+    str
+
+    """
+    return default_key_builder(
+        func,
+        namespace,
+        request=request,
+        response=response,
+        args=tuple(
+            a for a in args if not isinstance(a, ClientSecretCredential)
+        ),
+        kwargs={k: v for k, v in kwargs.items() if k != "credential"},
+    )
+
+
+@cache(expire=21600, key_builder=key_builder_without_credential)
+async def get_las_2020_index(
+    credential: ClientSecretCredential,
+) -> Dict[str, List[Dict[str, Any]]]:
     """Get the LAS_2020 list items grouped by subject id. The whole index is
     cached under one key, so it is evicted all at once and a subject can't
     be missing from a partly evicted index. The list changes rarely, so it
     is cached for 6 hours."""
-    return await to_thread(build_las_2020_index, await get_las_2020_list())
+    return await to_thread(
+        build_las_2020_index, await get_las_2020_list(credential)
+    )
 
 
 # Not worthwhile to cache results for NSB lists
 async def get_nsb_2019_list(
-    subject_id: str, client: AsyncClient
+    subject_id: str, client: AsyncClient, credential: ClientSecretCredential
 ) -> List[Dict[str, Any]]:
     """Get the NSB_2019 list items"""
-    bearer_token = await get_access_token()
+    bearer_token = await get_access_token(credential)
     headers = {
         "Authorization": f"Bearer {bearer_token}",
         "Content-Type": "application/json",
@@ -155,10 +182,10 @@ async def get_nsb_2019_list(
 
 
 async def get_nsb_2023_list(
-    subject_id: str, client: AsyncClient
+    subject_id: str, client: AsyncClient, credential: ClientSecretCredential
 ) -> List[Dict[str, Any]]:
     """Get the NSB_2023 list items"""
-    bearer_token = await get_access_token()
+    bearer_token = await get_access_token(credential)
     headers = {
         "Authorization": f"Bearer {bearer_token}",
         "Content-Type": "application/json",
@@ -174,10 +201,10 @@ async def get_nsb_2023_list(
 
 
 async def get_nsb_present_list(
-    subject_id: str, client: AsyncClient
+    subject_id: str, client: AsyncClient, credential: ClientSecretCredential
 ) -> List[Dict[str, Any]]:
     """Get the NSB Present list items"""
-    bearer_token = await get_access_token()
+    bearer_token = await get_access_token(credential)
     headers = {
         "Authorization": f"Bearer {bearer_token}",
         "Content-Type": "application/json",
@@ -236,7 +263,9 @@ async def get_las_2020(
     # Only one request downloads the list on a cache miss. The others wait,
     # then read it from the cache.
     async with request.app.state.las_2020_lock:
-        las_2020_index = await get_las_2020_index()
+        las_2020_index = await get_las_2020_index(
+            credential=request.app.state.credential
+        )
     las_2020_items = las_2020_index.get(subject_id, [])
     las_2020_models = [
         Las2020List.model_validate(fields) for fields in las_2020_items
@@ -268,7 +297,9 @@ async def get_nsb_2019(
     """
 
     nsb_2019_list = await get_nsb_2019_list(
-        subject_id=subject_id, client=request.app.state.graph_client
+        subject_id=subject_id,
+        client=request.app.state.graph_client,
+        credential=request.app.state.credential,
     )
     nsb_2019_models = [
         NSB2019List.model_validate(item["fields"]) for item in nsb_2019_list
@@ -300,7 +331,9 @@ async def get_nsb_2023(
     """
 
     nsb_2023_list = await get_nsb_2023_list(
-        subject_id=subject_id, client=request.app.state.graph_client
+        subject_id=subject_id,
+        client=request.app.state.graph_client,
+        credential=request.app.state.credential,
     )
     nsb_2023_models = [
         NSB2023List.model_validate(item["fields"]) for item in nsb_2023_list
@@ -332,7 +365,9 @@ async def get_nsb_present(
     """
 
     nsb_present_list = await get_nsb_present_list(
-        subject_id=subject_id, client=request.app.state.graph_client
+        subject_id=subject_id,
+        client=request.app.state.graph_client,
+        credential=request.app.state.credential,
     )
     nsb_present_models = [
         NSB2023List.model_validate(item["fields"]) for item in nsb_present_list
