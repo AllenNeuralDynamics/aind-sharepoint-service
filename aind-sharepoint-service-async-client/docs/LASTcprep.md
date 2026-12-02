@@ -18,6 +18,8 @@ Enum class for TCPrep.
 
 * `MOUSE_CARDIAC_PERFUSION_3` (value: `'Mouse Cardiac Perfusion with Gel'`)
 
+* `MOUSE_CARDIAC_PERFUSION_EXASPIM` (value: `'Mouse Cardiac Perfusion ExASPIM'`)
+
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)
 
 
