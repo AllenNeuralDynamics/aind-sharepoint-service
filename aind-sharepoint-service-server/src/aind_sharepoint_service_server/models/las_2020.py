@@ -720,6 +720,7 @@ class LASTcprep(Enum, metaclass=EnumMeta):
         "for Viral Genetic Tools Pipeline (SOP AF0140)"
     )
     MOUSE_CARDIAC_PERFUSION_3 = "Mouse Cardiac Perfusion with Gel"
+    MOUSE_CARDIAC_PERFUSION_EXASPIM = "Mouse Cardiac Perfusion ExASPIM"
 
 
 class LASTctiss(Enum, metaclass=EnumMeta):
