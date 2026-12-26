@@ -721,6 +721,10 @@ class LASTcprep(Enum, metaclass=EnumMeta):
     )
     MOUSE_CARDIAC_PERFUSION_3 = "Mouse Cardiac Perfusion with Gel"
     MOUSE_CARDIAC_PERFUSION_EXASPIM = "Mouse Cardiac Perfusion ExASPIM"
+    MOUSE_WHOLE_BRAIN_PERFUSION = (
+        "Mouse Whole Brain Perfusion and Processing "
+        "for Viral Genetic Tools Pipeline (SOP AF0144)"
+    )
 
 
 class LASTctiss(Enum, metaclass=EnumMeta):
@@ -741,6 +745,15 @@ class LASTctiss(Enum, metaclass=EnumMeta):
     EPIDIDYMIS = "Epididymis"
     TAIL_SNIPS = "Tail Snips"
     OTHER_TISSUE_SPECIFY_BE = "Other Tissue (Specify below)"
+
+    @classmethod
+    def _missing_(cls, value):
+        """Match choices that differ only by case, e.g. 'Right eye'."""
+        if isinstance(value, str):
+            for member in cls:
+                if member.value.lower() == value.lower():
+                    return member
+        return None
 
 
 class LASTmpFrequency(Enum, metaclass=EnumMeta):
