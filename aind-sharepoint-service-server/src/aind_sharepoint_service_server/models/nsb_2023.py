@@ -2211,6 +2211,12 @@ class NSB2023Burr1IntendedCcfTarget(Enum, metaclass=EnumMeta):
     DN__DENTATE_NUCLEUS = "DN - Dentate nucleus"
     VE_CB__VESTIBULOCEREBELLA = "VeCB - Vestibulocerebellar nucleus"
 
+    @classmethod
+    def _missing_(cls, value):
+        """Match choices with a stray leading '#', e.g. '#LGd - ...'."""
+        # Temporary fix until the raw SharePoint data is corrected.
+        return cls._value2member_map_.get(str(value).lstrip("#"))
+
 
 class NSB2023Burr2IntendedCcfTarget(Enum, metaclass=EnumMeta):
     """Enum class for Burr 2 Intended CCF Target."""
